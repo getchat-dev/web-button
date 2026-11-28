@@ -207,17 +207,9 @@ class FcmTokenManager {
 
     /**
      * Deletes the FCM token from Firebase messaging service.
+     * Firebase looks up the current subscription even when the local token cache is empty.
      *
-     * This async method attempts to delete the current Firebase Cloud Messaging (FCM) token.
-     * If successful, it clears the internal token reference and returns true.
-     * If any errors occur during the deletion process or if no token exists,
-     * it logs the error (when debug mode is enabled) and returns false.
-     *
-     * @async
-     * @returns {Promise<boolean>} A promise that resolves to:
-     *   - true if the token was successfully deleted
-     *   - false if the token doesn't exist or if deletion failed
-     * @throws {Error} Internally catches any errors during token deletion and returns false
+     * @returns {Promise<boolean>} True if Firebase reports success, false if messaging is unavailable or deletion fails.
      *
      * @example
      * // Delete the FCM token
@@ -229,27 +221,16 @@ class FcmTokenManager {
      * }
      */
     async deleteToken(): Promise<boolean> {
-        if (this.#token) {
-            try {
-                const fcmMessaging = await messaging(this.#fcmConfig!);
-                if (fcmMessaging) {
-                    const status = await deleteToken(fcmMessaging);
-                    if (status) {
-                        this.#token = null;
-
-                        return true;
-                    }
-                }
-            }
-            catch (err) {
-                if (this.#debug) {
-                    console.error("An error occurred while deleting the token:", err);
-                }
+        try {
+            const fcmMessaging = await messaging(this.#fcmConfig!);
+            if (fcmMessaging && await deleteToken(fcmMessaging)) {
+                this.#token = null;
+                return true;
             }
         }
-        else {
+        catch (err) {
             if (this.#debug) {
-                console.error("Token is not set");
+                console.error("An error occurred while deleting the token:", err);
             }
         }
 
