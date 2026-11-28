@@ -408,11 +408,11 @@ export default class Chat {
             });
 
             this.addEventListener('getchat.webpush.reset', async (_e, data) => {
-                const response: any = { status: true };
+                const response: any = { status: false };
                 try {
-                    await this.disableNotifications();
+                    response.status = await this.disableNotifications();
                 } catch (e: any) {
-                    response.error = e.message;
+                    response.error = e?.message;
                 }
                 if (data?.cbId) {
                     iframeRPC(this.#chatIframe!, 'response.' + data.cbId, { type: 'response.' + data.cbId, data: response });
