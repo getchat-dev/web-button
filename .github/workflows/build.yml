@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  JS_SCOPE_NAME: GetChat
+
 jobs:
   build:
     runs-on: ubuntu-latest
