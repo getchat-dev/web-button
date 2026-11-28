@@ -9,7 +9,6 @@ on:
       - main
 
 permissions:
-  id-token: write  # Required for OIDC
   contents: read
 
 jobs:
@@ -18,17 +17,14 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - uses: actions/setup-node@v3
+    - uses: actions/setup-node@v4
       with:
         node-version: '24'
     - run: npm ci
-    - run: npm run build-browser
-    - run: ls dist/browser.js  # Ensure the build file exists
+    - run: npm run prepack
+    - run: ls dist/index.js dist/index.d.ts dist/timer-worker.js dist/browser.js
 
-  # Validates the npm-published half (ESM bundle + generated .d.ts), which the
-  # CDN build above never exercises. Packs the real tarball and type-checks a
-  # consumer against it, so a broken/missing export or type fails CI instead of
-  # slipping into npm.
+  # Type-check a consumer against the tarball that npm would publish.
   verify-package:
     runs-on: ubuntu-latest
 
@@ -71,7 +67,7 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      contents: read
+      contents: write   # create the release and tag
       id-token: write   # mint the OIDC token npm trusted publishing verifies
 
     steps:
@@ -83,10 +79,12 @@ jobs:
         package-manager-cache: false
 
     - name: Publish if package.json version is new
+      id: publish
       run: |
         set -euo pipefail
         NAME=$(node -p "require('./package.json').name")
         VERSION=$(node -p "require('./package.json').version")
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
         if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
           echo "$NAME@$VERSION is already published — skipping"
         else
@@ -94,7 +92,15 @@ jobs:
           npm install -g npm@latest
           npm ci
           npm publish --access public
+          echo "published=true" >> "$GITHUB_OUTPUT"
         fi
+
+    - name: Create GitHub Release
+      if: steps.publish.outputs.published == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.publish.outputs.version }}
+      run: gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
 
   # Sends exactly one Telegram message per run: success only when every stage
   # passed (reported once, at the end), failure if any stage failed or was
@@ -125,8 +131,14 @@ jobs:
         fi
         TEXT=$(printf '%s web-button CI %s\nbranch: %s\ncommit: %s\n%s' \
           "${ICON}" "${STATUS}" "${GITHUB_REF_NAME}" "${GITHUB_SHA:0:7}" "${RUN_URL}")
-        curl -sS --fail -X POST "https://api.telegram.org/bot${BOT}/sendMessage" \
+        CODE=$(curl -sS -o /tmp/telegram.json -w '%{http_code}' \
+          -X POST "https://api.telegram.org/bot${BOT}/sendMessage" \
           --data-urlencode "chat_id=${CHAT}" \
           --data-urlencode "text=${TEXT}" \
-          --data-urlencode "disable_web_page_preview=true" >/dev/null
+          --data-urlencode "disable_web_page_preview=true")
+        if [ "$CODE" != "200" ]; then
+          echo "Telegram rejected the message (HTTP ${CODE}):"
+          cat /tmp/telegram.json
+          exit 1
+        fi
         echo "sent: ${STATUS}"
