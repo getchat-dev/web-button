@@ -365,10 +365,7 @@ export default class Chat {
             // https://github.com/firebase/firebase-js-sdk/issues/8010
             // maybe it is a bug in safari https://bugs.webkit.org/show_bug.cgi?id=279277
             if (! prevTokenData || (prevTokenData?.token !== permission.token && prevTokenData?.userId === userId)) {
-                // we need to save new token to getchat
-                if (await this.#putTokenToGetchat(permission.token, this.#welcomeMessage ? { welcomeMessage: this.#welcomeMessage } : undefined)) {
-                    localStorage.setItem(FCM_TOKEN_STORAGE_KEY, JSON.stringify({ token: permission.token, userId }));
-                }
+                await this.#putTokenToGetchat(permission.token, userId);
             }
             // in case when the token wasn't changed but the user was changed
             else if (prevTokenData?.token === permission.token && prevTokenData?.userId !== userId) {
@@ -462,8 +459,7 @@ export default class Chat {
 
         if (response.status === 'granted' && response.token) {
             localStorage.removeItem(WEBPUSH_DISABLED_STORAGE_KEY);
-            if (await this.#putTokenToGetchat(response.token, this.#welcomeMessage ? { welcomeMessage: this.#welcomeMessage } : undefined)) {
-                localStorage.setItem(FCM_TOKEN_STORAGE_KEY, JSON.stringify({ token: response.token, userId }));
+            if (await this.#putTokenToGetchat(response.token, userId)) {
                 response.persisted = true;
             }
         }
@@ -483,9 +479,15 @@ export default class Chat {
         return status;
     }
 
-    async #putTokenToGetchat(token: string, payload: Record<string, any> = {}): Promise<boolean> {
-        payload.token = token;
-        const { status } = await this.rpc('getchat.messenger.fcm_token.register', payload);
+    async #putTokenToGetchat(token: string, userId: unknown): Promise<boolean> {
+        const { status } = await this.rpc('getchat.messenger.fcm_token.register', { token, welcomeMessage: this.#welcomeMessage });
+        if (status) {
+            try {
+                localStorage.setItem(FCM_TOKEN_STORAGE_KEY, JSON.stringify({ token, userId }));
+            } catch (error) {
+                console.warn('Failed to cache the registered FCM token:', error);
+            }
+        }
         return status ?? false;
     }
 }
